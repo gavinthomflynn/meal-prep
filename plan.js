@@ -1,0 +1,325 @@
+'use strict';
+
+/* The weekly plan.
+   A "batch" is one cooking session of one recipe: the day it is cooked, how many
+   servings it makes, and which meals eat it (one serving each). */
+
+const PLAN_KEY = 'mealprep.plan';
+const DEFAULT_PREP_DAYS = [0, 4];  // Sunday and Thursday (0 = Sunday)
+const KEEP_DAYS = 4;               // leftovers are planned up to 4 days after cooking
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+let planFailed = false;
+let plan = loadPlan();
+let weekStart = mondayOf(dateKey(new Date()));
+
+/* ---------- Dates (kept as "2026-03-09" text) ---------- */
+
+function dateKey(d) {
+  const two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+function toDate(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+function addDays(key, n) {
+  const d = toDate(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+}
+function mondayOf(key) {
+  return addDays(key, -((toDate(key).getDay() + 6) % 7));
+}
+function isDate(key) {
+  return typeof key === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(key) && dateKey(toDate(key)) === key;
+}
+const niceDate = key => toDate(key).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+/* ---------- Saving and loading ---------- */
+
+function cleanPrepDays(days) {
+  const good = Array.isArray(days) ? [...new Set(days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))] : [];
+  return good.length === 2 ? good : [...DEFAULT_PREP_DAYS];
+}
+
+function cleanBatch(b) {
+  if (!b || typeof b.id !== 'string' || typeof b.recipeId !== 'string' || !isDate(b.cookDate)) return null;
+  const meals = (Array.isArray(b.meals) ? b.meals : [])
+    .filter(s => s && isDate(s.date) && MEALS.includes(s.meal))
+    .map(s => ({ date: s.date, meal: s.meal }));
+  if (!meals.length) return null;
+  return { id: b.id, recipeId: b.recipeId, cookDate: b.cookDate, servings: Number(b.servings) > 0 ? Number(b.servings) : meals.length, meals };
+}
+
+function loadPlan() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLAN_KEY) || '{}');
+    return {
+      prepDays: cleanPrepDays(saved.prepDays),
+      batches: (saved.batches || []).map(cleanBatch).filter(Boolean)
+    };
+  } catch (e) {
+    planFailed = true;
+    return { prepDays: [...DEFAULT_PREP_DAYS], batches: [] };
+  }
+}
+
+function savePlan(next) {
+  if (planFailed) {
+    alert('Your saved plan could not be read, so nothing was changed.');
+    return false;
+  }
+  try {
+    localStorage.setItem(PLAN_KEY, JSON.stringify(next));
+  } catch (e) {
+    alert('Could not save. Your device may be out of storage, or private browsing is on.');
+    return false;
+  }
+  plan = next;
+  return true;
+}
+
+/* ---------- Planning rules ---------- */
+
+const batchAt = (batches, date, meal) =>
+  batches.find(b => b.meals.some(s => s.date === date && s.meal === meal));
+
+// The latest prep day before this date: you start eating the day after you cook.
+function cookDateFor(date) {
+  for (let back = 1; back <= KEEP_DAYS; back++) {
+    const day = addDays(date, -back);
+    if (plan.prepDays.includes(toDate(day).getDay())) return day;
+  }
+  return null;
+}
+
+// Empty meals, from the tapped one onwards, until the servings or the days run out.
+function fillMeals(date, meal, wanted, cookDate, servings) {
+  const slots = [];
+  const count = Math.max(1, Math.floor(servings));
+  for (let day = date; day <= addDays(cookDate, KEEP_DAYS); day = addDays(day, 1)) {
+    for (const m of MEALS) {
+      if (slots.length >= count) return slots;
+      const beforeStart = day === date && MEALS.indexOf(m) < MEALS.indexOf(meal);
+      if (!beforeStart && wanted.includes(m) && !batchAt(plan.batches, day, m)) slots.push({ date: day, meal: m });
+    }
+  }
+  return slots;
+}
+
+const extraServings = b => Math.max(0, Math.floor(b.servings) - b.meals.length);
+const extraText = n => n + (n === 1 ? ' extra serving' : ' extra servings') + ' to freeze or share';
+
+function removeRecipeFromPlan(recipeId) {
+  if (plan.batches.some(b => b.recipeId === recipeId)) {
+    savePlan({ ...plan, batches: plan.batches.filter(b => b.recipeId !== recipeId) });
+  }
+}
+
+// Adds a backup's plan to this one without deleting anything.
+function mergePlan(incoming, knownIds) {
+  const batches = new Map(plan.batches.map(b => [b.id, b]));
+  let added = 0, updated = 0;
+  for (const raw of Array.isArray(incoming.batches) ? incoming.batches : []) {
+    const b = cleanBatch(raw);
+    if (!b || !knownIds.has(b.recipeId)) continue;
+    const old = batches.get(b.id);
+    if (old) {
+      if (JSON.stringify(old) === JSON.stringify(b)) continue;
+      updated++;
+      batches.set(b.id, b);
+    } else {
+      b.meals = b.meals.filter(s => !batchAt([...batches.values()], s.date, s.meal));
+      if (!b.meals.length) continue;
+      added++;
+      batches.set(b.id, b);
+    }
+  }
+  const prepDays = cleanPrepDays(incoming.prepDays);
+  const same = (a, b) => [...a].sort().join() === [...b].sort().join();
+  // Only worth asking about if you have set something up on this device.
+  const inUse = plan.batches.length > 0 || !same(plan.prepDays, DEFAULT_PREP_DAYS);
+  const daysChanged = inUse && !same(prepDays, plan.prepDays);
+  return { next: { prepDays, batches: [...batches.values()] }, added, updated, daysChanged };
+}
+
+/* ---------- Screens ---------- */
+
+function tabs(current) {
+  return el('nav', { class: 'tabs' },
+    ...[['Recipes', '#/'], ['Plan', '#/plan']].map(([label, hash]) =>
+      el('a', { class: 'button', href: hash, 'aria-current': current === label ? 'page' : false }, label)));
+}
+
+const recipeFor = id => recipes.find(r => r.id === id);
+
+function showPlan() {
+  const today = dateKey(new Date());
+  const move = n => () => { weekStart = addDays(weekStart, n); showPlan(); };
+
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
+    const date = addDays(weekStart, i);
+    const isPrep = plan.prepDays.includes(toDate(date).getDay());
+    const cooking = plan.batches.filter(b => b.cookDate === date && recipeFor(b.recipeId));
+
+    const rows = MEALS.map(meal => {
+      const batch = batchAt(plan.batches, date, meal);
+      const recipe = batch && recipeFor(batch.recipeId);
+      const href = recipe ? `#/meal/${batch.id}/${date}/${meal}` : `#/add/${date}/${meal}`;
+      return el('a', { class: 'slot' + (recipe ? '' : ' empty'), href },
+        el('span', { class: 'slot-meal' }, capital(meal)),
+        el('span', null, recipe ? recipe.name : '+ Add'));
+    });
+
+    return el('section', { class: 'day' + (date === today ? ' today' : '') },
+      el('h2', null, niceDate(date) + (date === today ? ' · Today' : '')),
+      isPrep && el('p', { class: 'prep' }, 'Prep day'),
+      cooking.length > 0 && el('p', { class: 'muted cook' }, 'Cook: ' + cooking.map(b => {
+        const extra = extraServings(b);
+        return recipeFor(b.recipeId).name + ' (' + b.servings + ' servings' + (extra ? ', ' + extra + ' extra' : '') + ')';
+      }).join('; ')),
+      ...rows);
+  });
+
+  const prepSelect = index => {
+    const select = el('select', {
+      'aria-label': 'Prep day ' + (index + 1),
+      onchange: () => {
+        const prepDays = [...plan.prepDays];
+        const day = Number(select.value);
+        if (prepDays[1 - index] === day) {
+          notice = { text: 'Pick two different prep days.', error: true };
+        } else {
+          prepDays[index] = day;
+          savePlan({ ...plan, prepDays });
+        }
+        showPlan();
+      }
+    }, ...DAY_NAMES.map((n, i) => el('option', { value: i }, n)));
+    select.value = plan.prepDays[index];
+    return select;
+  };
+
+  show(
+    tabs('Plan'),
+    el('h1', null, 'Weekly plan'),
+    planFailed && el('p', { class: 'message error' }, 'Your saved plan could not be read. Nothing has been deleted.'),
+    el('p', { class: 'muted' }, niceDate(weekStart) + ' – ' + niceDate(addDays(weekStart, 6))),
+    el('div', { class: 'weeks' },
+      button('‹ Previous', move(-7)),
+      button('This week', () => { weekStart = mondayOf(today); showPlan(); }),
+      button('Next ›', move(7))),
+    ...days,
+    el('h2', null, 'Prep days'),
+    el('div', { class: 'preps' }, prepSelect(0), prepSelect(1)),
+    el('p', { class: 'muted' }, 'Changing these affects meals you add from now on.')
+  );
+}
+
+function showAdd(date, meal) {
+  const cookDate = cookDateFor(date);
+  const matching = recipes.filter(r => r.mealTypes.includes(meal)).sort((a, b) => a.name.localeCompare(b.name));
+  const heading = [
+    button('‹ Plan', () => go('#/plan'), 'back'),
+    el('h1', null, capital(meal) + ', ' + niceDate(date))
+  ];
+
+  if (!cookDate) {
+    return show(...heading, el('p', { class: 'message error' },
+      `There is no prep day in the ${KEEP_DAYS} days before this meal. Change your prep days at the bottom of the plan.`));
+  }
+
+  show(
+    ...heading,
+    el('p', { class: 'muted' }, 'Cooked ' + niceDate(cookDate) + '. Pick a recipe.'),
+    matching.length
+      ? el('ul', { class: 'recipes' }, ...matching.map(r => el('li', null,
+          el('button', { type: 'button', class: 'pick', onclick: () => showFill(r, date, meal, cookDate) },
+            el('strong', null, r.name),
+            el('span', { class: 'muted' }, servingText(r))))))
+      : el('p', { class: 'muted' }, `You have no ${meal} recipes yet.`),
+    matching.length ? null : button('Add a recipe', () => go('#/new'), 'primary')
+  );
+}
+
+function showFill(recipe, date, meal, cookDate) {
+  const servings = el('input', { type: 'number', id: 'batch-servings', min: '1', step: 'any', inputmode: 'decimal' });
+  servings.value = recipe.servings;
+  const choices = MEALS.filter(m => m === meal || recipe.mealTypes.includes(m));
+  const boxes = choices.map(m => {
+    const box = el('input', { type: 'checkbox', value: m, onchange: () => preview() });
+    box.checked = m === meal;
+    return box;
+  });
+
+  const summary = el('div', { role: 'status' });
+  const add = el('button', { type: 'button', class: 'button primary' }, 'Add to plan');
+  let slots = [];
+
+  function preview() {
+    const count = Number(servings.value);
+    const wanted = boxes.filter(b => b.checked).map(b => b.value);
+    slots = count > 0 ? fillMeals(date, meal, wanted, cookDate, count) : [];
+    add.disabled = !slots.length;
+    const extra = slots.length ? extraServings({ servings: count, meals: slots }) : 0;
+    summary.replaceChildren(
+      el('h2', null, slots.length ? 'This will fill' : 'Tick a meal and enter the servings.'),
+      el('ul', { class: 'ingredients' }, ...slots.map(s => el('li', null, niceDate(s.date) + ' · ' + capital(s.meal)))),
+      ...(extra ? [el('p', { class: 'muted' }, extraText(extra) + '.')] : []));
+  }
+
+  servings.addEventListener('input', preview);
+  add.addEventListener('click', () => {
+    const batch = { id: newId(), recipeId: recipe.id, cookDate, servings: Number(servings.value), meals: slots };
+    if (!savePlan({ ...plan, batches: [...plan.batches, batch] })) return;
+    notice = { text: 'Added to your plan.' };
+    location.replace('#/plan');
+  });
+
+  show(
+    button('‹ Back', () => showAdd(date, meal), 'back'),
+    el('h1', null, recipe.name),
+    el('p', { class: 'muted' }, 'Cooked ' + niceDate(cookDate) + '. One serving per meal.'),
+    el('label', { class: 'field', for: 'batch-servings' }, 'Servings you will cook'), servings,
+    el('fieldset', null,
+      el('legend', null, 'Which meals should it fill?'),
+      el('div', { class: 'checks' }, ...boxes.map(b => el('label', null, b, capital(b.value))))),
+    summary,
+    add
+  );
+  preview();
+}
+
+function showMeal(batch, date, meal) {
+  const recipe = recipeFor(batch.recipeId);
+  const finish = (batches, text) => {
+    if (!savePlan({ ...plan, batches })) return;
+    notice = { text };
+    location.replace('#/plan');
+  };
+  const extra = extraServings(batch);
+
+  show(
+    button('‹ Plan', () => go('#/plan'), 'back'),
+    el('h1', null, recipe.name),
+    el('p', { class: 'muted' }, capital(meal) + ', ' + niceDate(date)),
+    el('p', null, `Cooked ${niceDate(batch.cookDate)}: ${batch.servings} servings.` + (extra ? ` ${extraText(extra)}.` : '')),
+    el('a', { class: 'button primary', href: '#/recipe/' + recipe.id }, 'View recipe'),
+    el('h2', null, 'This batch is planned for'),
+    el('ul', { class: 'ingredients' }, ...batch.meals.map(s => el('li', null, niceDate(s.date) + ' · ' + capital(s.meal)))),
+    button('Remove this meal only', () => {
+      const meals = batch.meals.filter(s => !(s.date === date && s.meal === meal));
+      finish(meals.length
+        ? plan.batches.map(b => (b.id === batch.id ? { ...b, meals } : b))
+        : plan.batches.filter(b => b.id !== batch.id), 'Meal removed.');
+    }),
+    button('Remove the whole batch', () => {
+      if (!confirm('Remove all meals from this batch of “' + recipe.name + '”?')) return;
+      finish(plan.batches.filter(b => b.id !== batch.id), 'Batch removed.');
+    }, 'danger')
+  );
+}
+
+window.addEventListener('hashchange', render);
+render();

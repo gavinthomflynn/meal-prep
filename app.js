@@ -104,7 +104,13 @@ function show(...nodes) {
 function render() {
   const [, page, id] = location.hash.split('/');
   const recipe = recipes.find(r => r.id === id);
-  if (page === 'new') showForm(null);
+  const [, , , third, fourth] = location.hash.split('/');
+  const batch = page === 'meal' && plan.batches.find(b => b.id === id);
+  if (page === 'plan') showPlan();
+  else if (page === 'add' && isDate(id) && MEALS.includes(third)) showAdd(id, third);
+  else if (batch && recipes.some(r => r.id === batch.recipeId)
+           && batch.meals.some(s => s.date === third && s.meal === fourth)) showMeal(batch, third, fourth);
+  else if (page === 'new') showForm(null);
   else if (page === 'edit' && recipe) showForm(recipe);
   else if (page === 'recipe' && recipe) showRecipe(recipe);
   else showList();
@@ -136,6 +142,7 @@ function showList() {
   const picker = el('input', { type: 'file', accept: '.json,application/json', hidden: '', onchange: importBackup });
 
   show(
+    tabs('Recipes'),
     el('h1', null, 'Recipes'),
     loadFailed && el('p', { class: 'message error' }, 'Your saved recipes could not be read. Nothing has been deleted.'),
     button('Add recipe', () => go('#/new'), 'primary'),
@@ -144,7 +151,7 @@ function showList() {
     empty,
     el('section', { class: 'backup' },
       el('h2', null, 'Backup'),
-      el('p', { class: 'muted' }, 'Recipes are saved only on this device. Export a backup now and then.'),
+      el('p', { class: 'muted' }, 'Recipes and your plan are saved only on this device. Export a backup now and then.'),
       button('Export backup', exportBackup),
       button('Import backup', () => picker.click()),
       picker)
@@ -163,8 +170,9 @@ function showRecipe(r) {
       : el('p', { class: 'muted' }, 'No ingredients listed.'),
     button('Edit', () => go('#/edit/' + r.id)),
     button('Delete', () => {
-      if (!confirm('Delete “' + r.name + '”? This cannot be undone.')) return;
+      if (!confirm('Delete “' + r.name + '”? It will also be removed from your plan. This cannot be undone.')) return;
       if (save(recipes.filter(x => x.id !== r.id))) {
+        removeRecipeFromPlan(r.id);
         notice = { text: 'Recipe deleted.' };
         location.replace('#/');
       }
@@ -243,8 +251,8 @@ function showForm(existing) {
 /* ---------- Backup ---------- */
 
 async function exportBackup() {
-  if (loadFailed) return alert('Your saved recipes could not be read, so there is nothing safe to export.');
-  const data = { app: 'meal-prep', version: 1, exportedAt: new Date().toISOString(), recipes };
+  if (loadFailed || planFailed) return alert('Your saved data could not be read, so there is nothing safe to export.');
+  const data = { app: 'meal-prep', version: 2, exportedAt: new Date().toISOString(), recipes, plan };
   const now = new Date();
   const two = n => String(n).padStart(2, '0');
   const filename = `meal-prep-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`;
@@ -284,9 +292,16 @@ async function importBackup(event) {
       else if (JSON.stringify(old) !== JSON.stringify(r)) updated++;
       merged.set(r.id, r);
     }
-    if (updated && !confirm(`This backup will replace ${updated} recipe(s) you have with its version. Continue?`)) return;
+    const merge = data.plan ? mergePlan(data.plan, new Set(merged.keys())) : null;
+    const changes = [];
+    if (updated) changes.push(`${updated} recipe(s)`);
+    if (merge && merge.updated) changes.push(`${merge.updated} planned batch(es)`);
+    if (merge && merge.daysChanged) changes.push('your prep days');
+    if (changes.length && !confirm(`This backup will replace ${changes.join(', ')} with its version. Continue?`)) return;
     if (!save([...merged.values()])) return;
-    notice = { text: `Import done: ${added} added, ${updated} updated` + (skipped ? `, ${skipped} unreadable and skipped.` : '.') };
+    if (merge && !savePlan(merge.next)) return;
+    notice = { text: `Import done: ${added} added, ${updated} updated` + (skipped ? `, ${skipped} unreadable and skipped.` : '.')
+      + (merge && merge.added + merge.updated ? ` Planned batches: ${merge.added} added, ${merge.updated} updated.` : '') };
   } catch (e) {
     notice = { text: 'That file isn’t a Meal Prep backup. Nothing was changed.', error: true };
   }
@@ -294,5 +309,3 @@ async function importBackup(event) {
   showList();
 }
 
-window.addEventListener('hashchange', render);
-render();
