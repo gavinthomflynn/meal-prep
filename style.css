@@ -60,7 +60,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .message.error { border-color: var(--danger); }
 .backup { margin-top: 32px; border-top: 1px solid var(--line); }
 
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tabs .button { margin: 0; }
 .button[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .button:disabled { opacity: .5; cursor: default; }
@@ -77,3 +77,18 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .pick { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
 .preps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 select { font: inherit; width: 100%; min-height: 50px; padding: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.days .button { flex: 1 1 30%; width: auto; margin: 0; font-size: 15px; min-height: 44px; }
+.days .button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.shop li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.shop label { display: flex; flex: 1 1 180px; min-width: 0; align-items: center; gap: 12px; min-height: 48px; }
+.shop input[type="checkbox"] { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
+.shop .item-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.item-name, .item-from { display: block; }
+.item-from { font-size: 14px; }
+.shop .done .item-name { text-decoration: line-through; color: var(--muted); }
+.button.small { width: auto; margin: 0; min-height: 44px; padding: 6px 12px; font-size: 15px; }
+.add-extra { display: flex; gap: 8px; }
+.add-extra input { flex: 1; min-width: 0; }
+.add-extra .button { width: auto; margin: 0; }

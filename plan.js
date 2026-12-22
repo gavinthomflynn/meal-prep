@@ -148,7 +148,7 @@ function mergePlan(incoming, knownIds) {
 
 function tabs(current) {
   return el('nav', { class: 'tabs' },
-    ...[['Recipes', '#/'], ['Plan', '#/plan']].map(([label, hash]) =>
+    ...[['Recipes', '#/'], ['Plan', '#/plan'], ['Shop', '#/shop']].map(([label, hash]) =>
       el('a', { class: 'button', href: hash, 'aria-current': current === label ? 'page' : false }, label)));
 }
 
@@ -320,6 +320,3 @@ function showMeal(batch, date, meal) {
     }, 'danger')
   );
 }
-
-window.addEventListener('hashchange', render);
-render();

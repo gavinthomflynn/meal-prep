@@ -107,6 +107,7 @@ function render() {
   const [, , , third, fourth] = location.hash.split('/');
   const batch = page === 'meal' && plan.batches.find(b => b.id === id);
   if (page === 'plan') showPlan();
+  else if (page === 'shop') showShop();
   else if (page === 'add' && isDate(id) && MEALS.includes(third)) showAdd(id, third);
   else if (batch && recipes.some(r => r.id === batch.recipeId)
            && batch.meals.some(s => s.date === third && s.meal === fourth)) showMeal(batch, third, fourth);
@@ -151,7 +152,7 @@ function showList() {
     empty,
     el('section', { class: 'backup' },
       el('h2', null, 'Backup'),
-      el('p', { class: 'muted' }, 'Recipes and your plan are saved only on this device. Export a backup now and then.'),
+      el('p', { class: 'muted' }, 'Recipes, your plan and shopping lists are saved only on this device. Export a backup now and then.'),
       button('Export backup', exportBackup),
       button('Import backup', () => picker.click()),
       picker)
@@ -251,8 +252,8 @@ function showForm(existing) {
 /* ---------- Backup ---------- */
 
 async function exportBackup() {
-  if (loadFailed || planFailed) return alert('Your saved data could not be read, so there is nothing safe to export.');
-  const data = { app: 'meal-prep', version: 2, exportedAt: new Date().toISOString(), recipes, plan };
+  if (loadFailed || planFailed || shopFailed) return alert('Your saved data could not be read, so there is nothing safe to export.');
+  const data = { app: 'meal-prep', version: 3, exportedAt: new Date().toISOString(), recipes, plan, shop };
   const now = new Date();
   const two = n => String(n).padStart(2, '0');
   const filename = `meal-prep-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`;
@@ -300,6 +301,7 @@ async function importBackup(event) {
     if (changes.length && !confirm(`This backup will replace ${changes.join(', ')} with its version. Continue?`)) return;
     if (!save([...merged.values()])) return;
     if (merge && !savePlan(merge.next)) return;
+    if (data.shop && !saveShop(mergeShop(data.shop))) return;
     notice = { text: `Import done: ${added} added, ${updated} updated` + (skipped ? `, ${skipped} unreadable and skipped.` : '.')
       + (merge && merge.added + merge.updated ? ` Planned batches: ${merge.added} added, ${merge.updated} updated.` : '') };
   } catch (e) {

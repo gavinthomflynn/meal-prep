@@ -43,3 +43,7 @@ Only build the step I ask for, and don't start the next one until I say so.
 
 - Suggest new recipes with links to the originals
 - Let me save the ones I like
+
+## Note for updates
+
+The app keeps an offline copy. After changing any app file, raise VERSION in sw.js (and the ?v= numbers in index.html), or phones will keep showing the old one.
