@@ -82,7 +82,7 @@ function unit(kind, size, metric, ...names) {
 }
 unit('volume', 1, false, 'tsp', 'tsps', 'teaspoon', 'teaspoons');
 unit('volume', 3, false, 'tbsp', 'tbsps', 'tbs', 'tablespoon', 'tablespoons');
-unit('volume', 48, false, 'cup', 'cups');
+unit('volume', 48, false, 'cup', 'cups', 'c');
 unit('volume', 6, false, 'fl oz', 'fluid ounce', 'fluid ounces');
 unit('volume', 0.202884, true, 'ml', 'milliliter', 'milliliters');
 unit('volume', 202.884, true, 'l', 'liter', 'liters', 'litre', 'litres');
