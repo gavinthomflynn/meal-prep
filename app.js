@@ -50,7 +50,10 @@ function clean(r) {
     servings: Number(r.servings) > 0 ? Number(r.servings) : 1,
     ingredients: Array.isArray(r.ingredients)
       ? r.ingredients.filter(i => typeof i === 'string').map(i => i.trim()).filter(Boolean)
-      : []
+      : [],
+    keeps: Number(r.keeps) >= 1 ? Math.min(30, Math.floor(Number(r.keeps))) : 0,  // 0 = not set
+    storage: typeof r.storage === 'string' ? r.storage.trim() : '',
+    freezes: r.freezes === true
   };
 }
 
@@ -168,6 +171,10 @@ function showRecipe(r) {
     el('h1', null, r.name),
     el('p', { class: 'muted' }, mealText(r) + ' · ' + servingText(r)),
     r.link && el('a', { class: 'button primary', href: r.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original recipe ↗'),
+    el('h2', null, 'Storage'),
+    el('p', null, r.keeps ? 'Lasts ' + dayText(r.keeps) + ' in the fridge.' : 'How long it lasts isn’t set.',
+      r.freezes ? ' Can be frozen.' : ''),
+    r.storage ? el('p', { class: 'note' }, r.storage) : null,
     el('h2', null, 'Ingredients'),
     r.ingredients.length
       ? el('ul', { class: 'ingredients' }, ...r.ingredients.map(i => el('li', null, i)))
@@ -191,6 +198,12 @@ function showForm(existing) {
   const link = el('input', { type: 'text', id: 'link', inputmode: 'url', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' });
   const servings = el('input', { type: 'number', id: 'servings', min: '1', step: 'any', inputmode: 'decimal' });
   const ingredients = el('textarea', { id: 'ingredients', placeholder: '2 cups rice\n1 lb chicken thighs' });
+  const keeps = el('input', { type: 'number', id: 'keeps', min: '1', max: '30', step: '1', inputmode: 'numeric' });
+  const storage = el('textarea', { id: 'storage', class: 'short', placeholder: 'Airtight container, sauce on the side' });
+  const freezes = el('input', { type: 'checkbox' });
+  keeps.value = r.keeps || '';
+  storage.value = r.storage || '';
+  freezes.checked = r.freezes === true;
   name.value = r.name;
   link.value = r.link;
   servings.value = r.servings;
@@ -220,6 +233,10 @@ function showForm(existing) {
       if (!mealTypes.length) return fail('Pick at least one meal type.');
       if (!(Number(servings.value) > 0)) return fail('Servings must be a number above 0.');
       if (cleanLink(link.value) === null) return fail('That link doesn’t look like a web address.');
+      const days = Number(keeps.value);
+      if (keeps.validity.badInput || (keeps.value && !(Number.isInteger(days) && days >= 1 && days <= 30))) {
+        return fail('Days it lasts must be a whole number from 1 to 30, or blank.');
+      }
 
       const recipe = clean({
         id: existing ? existing.id : newId(),
@@ -227,7 +244,10 @@ function showForm(existing) {
         link: link.value,
         mealTypes,
         servings: servings.value,
-        ingredients: ingredients.value.split('\n')
+        ingredients: ingredients.value.split('\n'),
+        keeps: keeps.value,
+        storage: storage.value,
+        freezes: freezes.checked
       });
       const list = existing
         ? recipes.map(x => (x.id === recipe.id ? recipe : x))
@@ -245,6 +265,10 @@ function showForm(existing) {
       el('div', { class: 'checks' }, ...boxes.map(b => el('label', null, b, capital(b.value))))),
     el('label', { class: 'field', for: 'servings' }, 'Servings'), servings,
     el('label', { class: 'field', for: 'ingredients' }, 'Ingredients (one per line)'), ingredients,
+    el('label', { class: 'field', for: 'keeps' }, 'Days it lasts in the fridge (optional)'), keeps,
+    el('p', { class: 'muted' }, 'Days after cooking. Cooked Sunday with 3 days is good through Wednesday.'),
+    el('label', { class: 'check' }, freezes, 'Can be frozen'),
+    el('label', { class: 'field', for: 'storage' }, 'Best way to store it (optional)'), storage,
     error,
     el('button', { type: 'submit', class: 'button primary' }, 'Save recipe'),
     button('Cancel', () => go(back))

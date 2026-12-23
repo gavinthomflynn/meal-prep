@@ -6,7 +6,8 @@
 
 const PLAN_KEY = 'mealprep.plan';
 const DEFAULT_PREP_DAYS = [0, 4];  // Sunday and Thursday (0 = Sunday)
-const KEEP_DAYS = 4;               // leftovers are planned up to 4 days after cooking
+const KEEP_DAYS = 4;               // used when a recipe doesn't say how long it lasts
+const FREEZER_DAYS = 14;           // how far ahead frozen portions can be planned
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 let planFailed = false;
@@ -49,7 +50,8 @@ function cleanBatch(b) {
     .filter(s => s && isDate(s.date) && MEALS.includes(s.meal))
     .map(s => ({ date: s.date, meal: s.meal }));
   if (!meals.length) return null;
-  return { id: b.id, recipeId: b.recipeId, cookDate: b.cookDate, servings: Number(b.servings) > 0 ? Number(b.servings) : meals.length, meals };
+  return { id: b.id, recipeId: b.recipeId, cookDate: b.cookDate, servings: Number(b.servings) > 0 ? Number(b.servings) : meals.length, meals,
+    frozen: b.frozen === true };
 }
 
 function loadPlan() {
@@ -87,7 +89,7 @@ const batchAt = (batches, date, meal) =>
 
 // The latest prep day before this date: you start eating the day after you cook.
 function cookDateFor(date) {
-  for (let back = 1; back <= KEEP_DAYS; back++) {
+  for (let back = 1; back <= 7; back++) {
     const day = addDays(date, -back);
     if (plan.prepDays.includes(toDate(day).getDay())) return day;
   }
@@ -95,10 +97,10 @@ function cookDateFor(date) {
 }
 
 // Empty meals, from the tapped one onwards, until the servings or the days run out.
-function fillMeals(date, meal, wanted, cookDate, servings) {
+function fillMeals(date, meal, wanted, lastDay, servings) {
   const slots = [];
   const count = Math.max(1, Math.floor(servings));
-  for (let day = date; day <= addDays(cookDate, KEEP_DAYS); day = addDays(day, 1)) {
+  for (let day = date; day <= lastDay; day = addDays(day, 1)) {
     for (const m of MEALS) {
       if (slots.length >= count) return slots;
       const beforeStart = day === date && MEALS.indexOf(m) < MEALS.indexOf(meal);
@@ -106,6 +108,22 @@ function fillMeals(date, meal, wanted, cookDate, servings) {
     }
   }
   return slots;
+}
+
+/* ---------- Is it still good? ---------- */
+
+const keepDays = recipe => recipe.keeps || KEEP_DAYS;
+const goodUntil = (recipe, cookDate) => addDays(cookDate, keepDays(recipe));
+const weekday = key => DAY_NAMES[toDate(key).getDay()].slice(0, 3);
+const dayText = n => n + (n === 1 ? ' day' : ' days');
+
+// One line about a planned meal: still good, coming from the freezer, or too old.
+function freshness(recipe, batch, date) {
+  const last = goodUntil(recipe, batch.cookDate);
+  const unset = recipe.keeps ? '' : ' (days not set)';
+  if (date <= last) return { text: 'Good until ' + weekday(last) + unset, late: false };
+  if (batch.frozen && recipe.freezes) return { text: 'From the freezer. Freeze it by ' + weekday(last) + unset, late: false };
+  return { text: '⚠ Too old: only good until ' + niceDate(last) + unset, late: true };
 }
 
 const extraServings = b => Math.max(0, Math.floor(b.servings) - b.meals.length);
@@ -167,9 +185,11 @@ function showPlan() {
       const batch = batchAt(plan.batches, date, meal);
       const recipe = batch && recipeFor(batch.recipeId);
       const href = recipe ? `#/meal/${batch.id}/${date}/${meal}` : `#/add/${date}/${meal}`;
-      return el('a', { class: 'slot' + (recipe ? '' : ' empty'), href },
+      const state = recipe && freshness(recipe, batch, date);
+      return el('a', { class: 'slot' + (recipe ? '' : ' empty') + (state && state.late ? ' late' : ''), href },
         el('span', { class: 'slot-meal' }, capital(meal)),
-        el('span', null, recipe ? recipe.name : '+ Add'));
+        el('span', null, recipe ? recipe.name : '+ Add',
+          state && el('span', { class: 'fresh' }, state.text)));
     });
 
     return el('section', { class: 'day' + (date === today ? ' today' : '') },
@@ -227,17 +247,23 @@ function showAdd(date, meal) {
 
   if (!cookDate) {
     return show(...heading, el('p', { class: 'message error' },
-      `There is no prep day in the ${KEEP_DAYS} days before this meal. Change your prep days at the bottom of the plan.`));
+      'There is no prep day before this meal. Change your prep days at the bottom of the plan.'));
   }
 
   show(
     ...heading,
     el('p', { class: 'muted' }, 'Cooked ' + niceDate(cookDate) + '. Pick a recipe.'),
     matching.length
-      ? el('ul', { class: 'recipes' }, ...matching.map(r => el('li', null,
-          el('button', { type: 'button', class: 'pick', onclick: () => showFill(r, date, meal, cookDate) },
-            el('strong', null, r.name),
-            el('span', { class: 'muted' }, servingText(r))))))
+      ? el('ul', { class: 'recipes' }, ...matching.map(r => {
+          const tooOld = date > goodUntil(r, cookDate) && !r.freezes;
+          return el('li', null,
+            el('button', { type: 'button', class: 'pick', disabled: tooOld ? '' : false, onclick: () => showFill(r, date, meal, cookDate) },
+              el('strong', null, r.name),
+              el('span', { class: 'muted' }, servingText(r)),
+              el('span', { class: 'fresh' }, tooOld ? 'Won’t last: good until ' + niceDate(goodUntil(r, cookDate))
+                : date > goodUntil(r, cookDate) ? 'Would need freezing'
+                : r.keeps ? 'Lasts ' + dayText(r.keeps) : 'Days not set')));
+        }))
       : el('p', { class: 'muted' }, `You have no ${meal} recipes yet.`),
     matching.length ? null : button('Add a recipe', () => go('#/new'), 'primary')
   );
@@ -253,6 +279,10 @@ function showFill(recipe, date, meal, cookDate) {
     return box;
   });
 
+  const last = goodUntil(recipe, cookDate);
+  const freeze = recipe.freezes && el('input', { type: 'checkbox', onchange: () => preview() });
+  if (freeze) freeze.checked = date > last;
+
   const summary = el('div', { role: 'status' });
   const add = el('button', { type: 'button', class: 'button primary' }, 'Add to plan');
   let slots = [];
@@ -260,18 +290,21 @@ function showFill(recipe, date, meal, cookDate) {
   function preview() {
     const count = Number(servings.value);
     const wanted = boxes.filter(b => b.checked).map(b => b.value);
-    slots = count > 0 ? fillMeals(date, meal, wanted, cookDate, count) : [];
+    const frozen = Boolean(freeze && freeze.checked);
+    slots = count > 0 ? fillMeals(date, meal, wanted, frozen ? addDays(cookDate, FREEZER_DAYS) : last, count) : [];
     add.disabled = !slots.length;
     const extra = slots.length ? extraServings({ servings: count, meals: slots }) : 0;
     summary.replaceChildren(
-      el('h2', null, slots.length ? 'This will fill' : 'Tick a meal and enter the servings.'),
-      el('ul', { class: 'ingredients' }, ...slots.map(s => el('li', null, niceDate(s.date) + ' · ' + capital(s.meal)))),
+      el('h2', null, slots.length ? 'This will fill' : 'Nothing to fill. Check the meals, servings and freezing.'),
+      el('ul', { class: 'ingredients' }, ...slots.map(s => el('li', null,
+        niceDate(s.date) + ' · ' + capital(s.meal) + (s.date > last ? ' · from the freezer' : '')))),
       ...(extra ? [el('p', { class: 'muted' }, extraText(extra) + '.')] : []));
   }
 
   servings.addEventListener('input', preview);
   add.addEventListener('click', () => {
-    const batch = { id: newId(), recipeId: recipe.id, cookDate, servings: Number(servings.value), meals: slots };
+    const batch = { id: newId(), recipeId: recipe.id, cookDate, servings: Number(servings.value), meals: slots,
+      frozen: slots.some(s => s.date > last) };
     if (!savePlan({ ...plan, batches: [...plan.batches, batch] })) return;
     notice = { text: 'Added to your plan.' };
     location.replace('#/plan');
@@ -280,11 +313,13 @@ function showFill(recipe, date, meal, cookDate) {
   show(
     button('‹ Back', () => showAdd(date, meal), 'back'),
     el('h1', null, recipe.name),
-    el('p', { class: 'muted' }, 'Cooked ' + niceDate(cookDate) + '. One serving per meal.'),
+    el('p', { class: 'muted' }, 'Cooked ' + niceDate(cookDate) + '. One serving per meal. Good until ' + niceDate(last)
+      + (recipe.keeps ? '.' : ' (days not set, so using ' + KEEP_DAYS + ').')),
     el('label', { class: 'field', for: 'batch-servings' }, 'Servings you will cook'), servings,
     el('fieldset', null,
       el('legend', null, 'Which meals should it fill?'),
       el('div', { class: 'checks' }, ...boxes.map(b => el('label', null, b, capital(b.value))))),
+    freeze ? el('label', { class: 'check' }, freeze, 'Freeze portions eaten after ' + weekday(last)) : null,
     summary,
     add
   );
@@ -299,12 +334,19 @@ function showMeal(batch, date, meal) {
     location.replace('#/plan');
   };
   const extra = extraServings(batch);
+  const state = freshness(recipe, batch, date);
 
   show(
     button('‹ Plan', () => go('#/plan'), 'back'),
     el('h1', null, recipe.name),
     el('p', { class: 'muted' }, capital(meal) + ', ' + niceDate(date)),
     el('p', null, `Cooked ${niceDate(batch.cookDate)}: ${batch.servings} servings.` + (extra ? ` ${extraText(extra)}.` : '')),
+    el('p', { class: state.late ? 'message error' : 'message' }, state.text),
+    el('h2', null, 'How to store it'),
+    el('p', { class: recipe.storage ? 'note' : 'muted' }, recipe.storage || 'No storage note yet. Add one by editing the recipe.'),
+    recipe.freezes ? button(batch.frozen ? 'I didn’t freeze this batch' : 'I froze the later portions', () => {
+      if (savePlan({ ...plan, batches: plan.batches.map(b => (b.id === batch.id ? { ...b, frozen: !batch.frozen } : b)) })) render();
+    }) : null,
     el('a', { class: 'button primary', href: '#/recipe/' + recipe.id }, 'View recipe'),
     el('h2', null, 'This batch is planned for'),
     el('ul', { class: 'ingredients' }, ...batch.meals.map(s => el('li', null, niceDate(s.date) + ' · ' + capital(s.meal)))),
