@@ -73,7 +73,7 @@ function showIdeas() {
           common.length > 0 && el('span', { class: 'uses' }, 'You already use: ' + common.slice(0, 3).join(', ') + (common.length > 3 ? '…' : '')))))),
       !shown.length && el('p', { class: 'muted' }, 'No more ideas here.'),
       hiddenCount > 0 && button(`Show ${hiddenCount} hidden`, () => { if (saveHidden([])) showIdeas(); }),
-      el('p', { class: 'muted' }, 'Recipes from: ' + ideaData.source + ' Cheeses other than cheddar and American are left out.')
+      el('p', { class: 'muted' }, 'Recipes from: ' + ideaData.source + ' Meat dishes only, with no fish, and no cheese except cheddar or American.')
     );
   });
 }
