@@ -92,3 +92,18 @@ select { font: inherit; width: 100%; min-height: 50px; padding: 8px; border-radi
 .add-extra { display: flex; gap: 8px; }
 .add-extra input { flex: 1; min-width: 0; }
 .add-extra .button { width: auto; margin: 0; }
+
+.facts { background: #fff; color: #000; border: 1px solid #000; border-radius: 6px; padding: 12px; margin: 12px 0; }
+.facts h2 { margin: 0; font-size: 28px; }
+.facts p { margin: 2px 0; }
+.estimate { display: inline-block; border: 2px solid #000; padding: 0 8px; font-weight: 700; text-transform: uppercase; }
+.calories { display: flex; justify-content: space-between; align-items: baseline; border-top: 10px solid #000; border-bottom: 5px solid #000; font-weight: 800; }
+.calories span:last-child { font-size: 36px; }
+.fact { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #999; padding: 3px 0; font-size: 16px; }
+.fact.head { justify-content: space-between; font-size: 13px; font-weight: 700; }
+.fact.indent1 { padding-left: 16px; }
+.fact.indent2 { padding-left: 32px; }
+.fact.indent1 b, .fact.indent2 b { font-weight: 400; }
+.foot { font-size: 13px; }
+.pick.food { flex: 1; min-width: 0; margin: 0; min-height: 48px; }
+input#search { width: 100%; }

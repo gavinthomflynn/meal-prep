@@ -355,4 +355,4 @@ window.addEventListener('hashchange', render);
 render();
 
 // Keeps a copy of the app on the device so it opens without a signal.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
