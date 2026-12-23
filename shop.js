@@ -353,6 +353,10 @@ function showShop() {
 
 window.addEventListener('hashchange', render);
 render();
+// Photos load a moment later; redraw then, but never over a form you're typing in.
+const photosReady = loadPhotos().then(() => {
+  if (Object.keys(photos).length && !/^#\/(new|edit)/.test(location.hash)) render();
+});
 
 // Keeps a copy of the app on the device so it opens without a signal.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -140,8 +140,11 @@ function showList() {
 
   const list = el('ul', { class: 'recipes' }, ...shown.map(r =>
     el('li', null, el('a', { href: '#/recipe/' + r.id },
-      el('strong', null, r.name),
-      el('span', { class: 'muted' }, mealText(r) + ' · ' + servingText(r))))));
+      thumb(r),
+      el('span', { class: 'card-text' },
+        el('strong', null, r.name),
+        el('span', { class: 'muted' }, mealText(r) + ' · ' + servingText(r)),
+        r.keeps ? el('span', { class: 'pill' }, 'Lasts ' + dayText(r.keeps) + (r.freezes ? ' · Freezes' : '')) : null)))));
 
   const empty = !shown.length && el('p', { class: 'muted' },
     recipes.length ? 'No ' + filter + ' recipes yet.' : 'No recipes yet. Tap “Add recipe” to start.');
@@ -166,25 +169,36 @@ function showList() {
 }
 
 function showRecipe(r) {
+  const panels = {
+    Ingredients: el('div', null,
+      r.ingredients.length
+        ? el('ul', { class: 'ingredients' }, ...r.ingredients.map(i => el('li', null, i)))
+        : el('p', { class: 'muted' }, 'No ingredients listed.'),
+      r.ingredients.length ? button('Nutrition estimate', () => go('#/nutrition/' + r.id)) : null),
+    Storage: el('div', null,
+      el('p', { class: 'note' }, (r.keeps ? 'Lasts ' + dayText(r.keeps) + ' in the fridge.' : 'How long it lasts isn’t set.')
+        + (r.freezes ? ' Can be frozen.' : '')),
+      r.storage ? el('p', { class: 'note' }, r.storage) : null)
+  };
+  const choices = Object.keys(panels).map(label => button(label, () => pick(label)));
+  function pick(label) {
+    for (const b of choices) b.setAttribute('aria-pressed', String(b.textContent === label));
+    for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== label;
+  }
+  pick('Ingredients');
+
   show(
-    button('‹ Recipes', () => go('#/'), 'back'),
-    el('h1', null, r.name),
-    el('p', { class: 'muted' }, mealText(r) + ' · ' + servingText(r)),
+    ...hero(r, mealText(r) + ' · ' + servingText(r) + (r.keeps ? ' · Fridge ' + dayText(r.keeps) : ''),
+      button('‹ Recipes', () => go('#/'), 'back')),
     r.link && el('a', { class: 'button primary', href: r.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open original recipe ↗'),
-    el('h2', null, 'Storage'),
-    el('p', null, r.keeps ? 'Lasts ' + dayText(r.keeps) + ' in the fridge.' : 'How long it lasts isn’t set.',
-      r.freezes ? ' Can be frozen.' : ''),
-    r.storage ? el('p', { class: 'note' }, r.storage) : null,
-    el('h2', null, 'Ingredients'),
-    r.ingredients.length
-      ? el('ul', { class: 'ingredients' }, ...r.ingredients.map(i => el('li', null, i)))
-      : el('p', { class: 'muted' }, 'No ingredients listed.'),
-    r.ingredients.length ? button('Nutrition estimate', () => go('#/nutrition/' + r.id)) : null,
+    el('div', { class: 'segments' }, ...choices),
+    ...Object.values(panels),
     button('Edit', () => go('#/edit/' + r.id)),
     button('Delete', () => {
       if (!confirm('Delete “' + r.name + '”? It will also be removed from your plan. This cannot be undone.')) return;
       if (save(recipes.filter(x => x.id !== r.id))) {
         removeRecipeFromPlan(r.id);
+        if (photos[r.id]) savePhotos({ [r.id]: null });
         notice = { text: 'Recipe deleted.' };
         location.replace('#/');
       }
@@ -215,6 +229,35 @@ function showForm(existing) {
     return box;
   });
 
+  let photo = existing ? photos[existing.id] || null : null;
+  let photoChanged = false;
+  let reading = false;
+  const preview = el('img', { class: 'preview', alt: 'Recipe photo' });
+  const picker = el('input', { type: 'file', accept: 'image/*', hidden: '' });
+  const choose = button('', () => picker.click());
+  const remove = button('Remove photo', () => { photo = null; photoChanged = true; drawPhoto(); }, 'danger');
+  function drawPhoto() {
+    preview.hidden = remove.hidden = !photo;
+    if (photo) preview.src = photo;
+    choose.textContent = reading ? 'Reading photo…' : photo ? 'Change photo' : 'Add a photo';
+  }
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    reading = true;
+    drawPhoto();
+    try {
+      photo = await shrinkPhoto(file);
+      photoChanged = true;
+    } catch (e) {
+      alert('That file could not be opened as a picture.');
+    }
+    reading = false;
+    drawPhoto();
+  });
+  drawPhoto();
+
   const error = el('p', { class: 'message error', role: 'alert', hidden: '' });
   const fail = text => {
     error.textContent = text;
@@ -226,8 +269,9 @@ function showForm(existing) {
 
   const form = el('form', {
     novalidate: '',
-    onsubmit: event => {
+    onsubmit: async event => {
       event.preventDefault();
+      if (reading) return fail('The photo is still loading. Try again in a moment.');
       const mealTypes = boxes.filter(b => b.checked).map(b => b.value);
       if (!name.value.trim()) return fail('Give the recipe a name.');
       if (!mealTypes.length) return fail('Pick at least one meal type.');
@@ -253,11 +297,14 @@ function showForm(existing) {
         ? recipes.map(x => (x.id === recipe.id ? recipe : x))
         : [...recipes, recipe];
       if (!save(list)) return;
+      existing = recipe;   // a second tap must not add it twice
+      if (photoChanged) await savePhotos({ [recipe.id]: photo });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
       notice = { text: 'Recipe saved.' };
       location.replace('#/recipe/' + recipe.id);
     }
   },
+    preview, choose, remove, picker,
     el('label', { class: 'field', for: 'name' }, 'Name'), name,
     el('label', { class: 'field', for: 'link' }, 'Link to original (optional)'), link,
     el('fieldset', null,
@@ -281,7 +328,10 @@ function showForm(existing) {
 
 async function exportBackup() {
   if (loadFailed || planFailed || shopFailed || nutriFailed) return alert('Your saved data could not be read, so there is nothing safe to export.');
-  const data = { app: 'meal-prep', version: 5, exportedAt: new Date().toISOString(), recipes, plan, shop, nutrition: nutri };
+  await photosReady;
+  if (photosFailed) alert('Your photos could not be read, so this backup won’t include them.');
+  const kept = Object.fromEntries(recipes.filter(r => photos[r.id]).map(r => [r.id, photos[r.id]]));
+  const data = { app: 'meal-prep', version: 6, exportedAt: new Date().toISOString(), recipes, plan, shop, nutrition: nutri, photos: kept };
   const now = new Date();
   const two = n => String(n).padStart(2, '0');
   const filename = `meal-prep-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`;
@@ -322,8 +372,13 @@ async function importBackup(event) {
       merged.set(r.id, r);
     }
     const merge = data.plan ? mergePlan(data.plan, new Set(merged.keys())) : null;
+    await photosReady;
+    const incoming = Object.fromEntries(Object.entries(data.photos || {})
+      .filter(([id, picture]) => merged.has(id) && isPhoto(picture) && photos[id] !== picture));
+    const replaced = Object.keys(incoming).filter(id => photos[id]).length;
     const changes = [];
     if (updated) changes.push(`${updated} recipe(s)`);
+    if (replaced) changes.push(`${replaced} photo(s)`);
     if (merge && merge.updated) changes.push(`${merge.updated} planned batch(es)`);
     if (merge && merge.daysChanged) changes.push('your prep days');
     if (changes.length && !confirm(`This backup will replace ${changes.join(', ')} with its version. Continue?`)) return;
@@ -331,6 +386,7 @@ async function importBackup(event) {
     if (merge && !savePlan(merge.next)) return;
     if (data.shop && !saveShop(mergeShop(data.shop))) return;
     if (data.nutrition && !saveNutrition(mergeNutrition(data.nutrition))) return;
+    if (Object.keys(incoming).length && !(await savePhotos(incoming))) return;
     notice = { text: `Import done: ${added} added, ${updated} updated` + (skipped ? `, ${skipped} unreadable and skipped.` : '.')
       + (merge && merge.added + merge.updated ? ` Planned batches: ${merge.added} added, ${merge.updated} updated.` : '') };
   } catch (e) {

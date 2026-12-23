@@ -197,10 +197,14 @@ function showPlan() {
       const recipe = batch && recipeFor(batch.recipeId);
       const href = recipe ? `#/meal/${batch.id}/${date}/${meal}` : `#/add/${date}/${meal}`;
       const state = recipe && freshness(recipe, batch, date);
-      return el('a', { class: 'slot' + (recipe ? '' : ' empty') + (state && state.late ? ' late' : ''), href },
-        el('span', { class: 'slot-meal' }, capital(meal)),
-        el('span', null, recipe ? recipe.name : '+ Add',
-          state && el('span', { class: 'fresh' }, state.text)));
+      if (!recipe) return el('a', { class: 'slot empty', href }, '+ Add ' + meal);
+      const tone = state.late ? ' late' : state.text.startsWith('From') ? ' frozen' : '';
+      return el('a', { class: 'slot' + tone, href },
+        thumb(recipe),
+        el('span', { class: 'card-text' },
+          el('strong', null, recipe.name),
+          el('span', { class: 'muted' }, capital(meal)),
+          el('span', { class: 'pill' }, state.text)));
     });
 
     return el('section', { class: 'day' + (date === today ? ' today' : '') },
@@ -234,9 +238,9 @@ function showPlan() {
 
   show(
     tabs('Plan'),
-    el('h1', null, 'Weekly plan'),
+    el('h1', { class: 'center' }, 'Weekly plan'),
     planFailed && el('p', { class: 'message error' }, 'Your saved plan could not be read. Nothing has been deleted.'),
-    el('p', { class: 'muted' }, niceDate(weekStart) + ' – ' + niceDate(addDays(weekStart, 6))),
+    el('p', { class: 'muted center' }, 'Week of ' + niceDate(weekStart) + ' – ' + niceDate(addDays(weekStart, 6))),
     el('div', { class: 'weeks' },
       button('‹ Previous', move(-7)),
       button('This week', () => { weekStart = mondayOf(today); showPlan(); }),
@@ -348,9 +352,7 @@ function showMeal(batch, date, meal) {
   const state = freshness(recipe, batch, date);
 
   show(
-    button('‹ Plan', () => go('#/plan'), 'back'),
-    el('h1', null, recipe.name),
-    el('p', { class: 'muted' }, capital(meal) + ', ' + niceDate(date)),
+    ...hero(recipe, capital(meal) + ', ' + niceDate(date), button('‹ Plan', () => go('#/plan'), 'back')),
     el('p', null, `Cooked ${niceDate(batch.cookDate)}: ${batch.servings} servings.` + (extra ? ` ${extraText(extra)}.` : '')),
     el('p', { class: state.late ? 'message error' : 'message' }, state.text),
     el('h2', null, 'How to store it'),
