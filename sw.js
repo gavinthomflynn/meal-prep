@@ -1,5 +1,5 @@
 // Offline copy of the app. Change VERSION whenever any app file changes.
-const VERSION = 'meal-prep-v10';
+const VERSION = 'meal-prep-v11';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'plan.js', 'shop.js', 'nutrition.js', 'foods.json', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {

@@ -164,10 +164,21 @@ function mergePlan(incoming, knownIds) {
 
 /* ---------- Screens ---------- */
 
+const TAB_ICONS = {
+  Recipes: '<path d="M12 6C9.5 4 6 4 3.5 5v13c2.500-1 6-1 8.500 1 2.500-2 6-2 8.500-1V5C18 4 14.500 4 12 6zM12 6v13"/>',
+  Plan: '<rect x="3.500" y="5" width="17" height="15.500" rx="3"/><path d="M3.500 10h17M8 3v4M16 3v4"/>',
+  Shop: '<path d="M3 4h2.500l2 11h11l2-8H6.200"/><circle cx="9" cy="19.500" r="1.300"/><circle cx="17" cy="19.500" r="1.300"/>'
+};
+
 function tabs(current) {
   return el('nav', { class: 'tabs' },
-    ...[['Recipes', '#/'], ['Plan', '#/plan'], ['Shop', '#/shop']].map(([label, hash]) =>
-      el('a', { class: 'button', href: hash, 'aria-current': current === label ? 'page' : false }, label)));
+    ...[['Recipes', '#/'], ['Plan', '#/plan'], ['Shop', '#/shop']].map(([label, hash]) => {
+      const link = el('a', { class: 'tab', href: hash, 'aria-current': current === label ? 'page' : false });
+      // Fixed drawings from the table above, never anything you typed.
+      link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICONS[label] + '</svg>';
+      link.append(label);
+      return link;
+    }));
 }
 
 const recipeFor = id => recipes.find(r => r.id === id);
@@ -199,7 +210,7 @@ function showPlan() {
         const extra = extraServings(b);
         return recipeFor(b.recipeId).name + ' (' + b.servings + ' servings' + (extra ? ', ' + extra + ' extra' : '') + ')';
       }).join('; ')),
-      ...rows);
+      el('div', { class: 'group' }, ...rows));
   });
 
   const prepSelect = index => {
