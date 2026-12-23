@@ -73,7 +73,7 @@ function showIdeas() {
           common.length > 0 && el('span', { class: 'uses' }, 'You already use: ' + common.slice(0, 3).join(', ') + (common.length > 3 ? '…' : '')))))),
       !shown.length && el('p', { class: 'muted' }, 'No more ideas here.'),
       hiddenCount > 0 && button(`Show ${hiddenCount} hidden`, () => { if (saveHidden([])) showIdeas(); }),
-      el('p', { class: 'muted' }, 'Recipes from: ' + ideaData.source + ' Meat dishes only, with no fish, and no cheese except cheddar or American.')
+      el('p', { class: 'muted' }, 'Recipes from: ' + ideaData.source + ' Also the U.S. Department of Veterans Affairs (nutrition.va.gov). Meat dishes only, with no fish, and no cheese except cheddar or American.')
     );
   });
 }
@@ -101,7 +101,7 @@ function showIdea(id) {
       }),
       el('h2', null, 'Ingredients'),
       el('ul', { class: 'ingredients' }, ...idea.ingredients.map(i => el('li', null, i))),
-      el('p', { class: 'muted' }, 'Source: ' + ideaData.source)
+      el('p', { class: 'muted' }, 'Source: ' + (idea.source || ideaData.source))
     );
   });
 }
