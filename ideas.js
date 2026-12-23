@@ -71,9 +71,8 @@ function showIdeas() {
           el('strong', null, idea.name),
           el('span', { class: 'muted' }, mealText(idea) + ' · ' + servingText(idea)),
           common.length > 0 && el('span', { class: 'uses' }, 'You already use: ' + common.slice(0, 3).join(', ') + (common.length > 3 ? '…' : '')))))),
-      !shown.length && el('p', { class: 'muted' }, 'No more ideas here.'),
-      hiddenCount > 0 && button(`Show ${hiddenCount} hidden`, () => { if (saveHidden([])) showIdeas(); }),
-      el('p', { class: 'muted' }, 'Recipes from: ' + ideaData.source + ' Also the U.S. Department of Veterans Affairs (nutrition.va.gov). Meat dishes only, with no fish, and no cheese except cheddar or American.')
+      !shown.length && el('p', { class: 'muted' }, ideaData.recipes.length ? 'No more ideas here.' : 'No ideas yet.'),
+      hiddenCount > 0 && button(`Show ${hiddenCount} hidden`, () => { if (saveHidden([])) showIdeas(); })
     );
   });
 }
