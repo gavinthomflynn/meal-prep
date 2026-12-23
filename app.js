@@ -108,8 +108,6 @@ function render() {
   const batch = page === 'meal' && plan.batches.find(b => b.id === id);
   if (page === 'plan') showPlan();
   else if (page === 'shop') showShop();
-  else if (page === 'ideas') showIdeas();
-  else if (page === 'idea') showIdea(id);
   else if (page === 'nutrition' && recipe) showNutrition(recipe);
   else if (page === 'match' && recipe && recipe.ingredients[third]) showMatch(recipe, Number(third));
   else if (page === 'newfood' && recipe && recipe.ingredients[third]) showNewFood(recipe, Number(third));
@@ -259,7 +257,7 @@ function showForm(existing) {
 
 async function exportBackup() {
   if (loadFailed || planFailed || shopFailed || nutriFailed) return alert('Your saved data could not be read, so there is nothing safe to export.');
-  const data = { app: 'meal-prep', version: 5, exportedAt: new Date().toISOString(), recipes, plan, shop, nutrition: nutri, hiddenIdeas };
+  const data = { app: 'meal-prep', version: 5, exportedAt: new Date().toISOString(), recipes, plan, shop, nutrition: nutri };
   const now = new Date();
   const two = n => String(n).padStart(2, '0');
   const filename = `meal-prep-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`;
@@ -309,7 +307,6 @@ async function importBackup(event) {
     if (merge && !savePlan(merge.next)) return;
     if (data.shop && !saveShop(mergeShop(data.shop))) return;
     if (data.nutrition && !saveNutrition(mergeNutrition(data.nutrition))) return;
-    if (Array.isArray(data.hiddenIdeas) && !saveHidden([...new Set([...hiddenIdeas, ...data.hiddenIdeas.filter(x => typeof x === 'string')])])) return;
     notice = { text: `Import done: ${added} added, ${updated} updated` + (skipped ? `, ${skipped} unreadable and skipped.` : '.')
       + (merge && merge.added + merge.updated ? ` Planned batches: ${merge.added} added, ${merge.updated} updated.` : '') };
   } catch (e) {

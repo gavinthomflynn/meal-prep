@@ -1,6 +1,6 @@
 // Offline copy of the app. Change VERSION whenever any app file changes.
-const VERSION = 'meal-prep-v8';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'plan.js', 'shop.js', 'nutrition.js', 'foods.json', 'ideas.js', 'ideas.json', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'meal-prep-v9';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'plan.js', 'shop.js', 'nutrition.js', 'foods.json', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(VERSION)
