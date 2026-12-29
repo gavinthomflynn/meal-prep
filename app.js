@@ -174,7 +174,7 @@ function showRecipe(r) {
       r.ingredients.length
         ? el('ul', { class: 'ingredients' }, ...r.ingredients.map(i => el('li', null, i)))
         : el('p', { class: 'muted' }, 'No ingredients listed.'),
-      r.ingredients.length ? button('Nutrition estimate', () => go('#/nutrition/' + r.id)) : null),
+      r.ingredients.length ? button(nutri.published[r.id] ? 'Nutrition facts' : 'Nutrition estimate', () => go('#/nutrition/' + r.id)) : null),
     Storage: el('div', null,
       el('p', { class: 'note' }, (r.keeps ? 'Lasts ' + dayText(r.keeps) + ' in the fridge.' : 'How long it lasts isn’t set.')
         + (r.freezes ? ' Can be frozen.' : '')),
@@ -199,6 +199,10 @@ function showRecipe(r) {
       if (save(recipes.filter(x => x.id !== r.id))) {
         removeRecipeFromPlan(r.id);
         if (photos[r.id]) savePhotos({ [r.id]: null });
+        if (nutri.published[r.id]) {
+          const { [r.id]: gone, ...published } = nutri.published;
+          saveNutrition({ ...nutri, published });
+        }
         notice = { text: 'Recipe deleted.' };
         location.replace('#/');
       }

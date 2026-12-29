@@ -29,12 +29,24 @@ function cleanFood(f) {
   };
 }
 
+// Nutrition facts printed on a recipe's own page, per serving, in the order of NUTRIENTS.
+// Anything the page doesn't give is null, and the estimate fills it in.
+function cleanPublished(p) {
+  if (!p || !(Number(p.servings) > 0) || !Array.isArray(p.perServing)) return null;
+  const perServing = NUTRIENTS.map((n, i) => (typeof p.perServing[i] === 'number' && p.perServing[i] >= 0 ? p.perServing[i] : null));
+  return perServing.some(v => v != null) ? { servings: Number(p.servings), perServing } : null;
+}
+
 function cleanNutrition(n) {
-  const out = { matches: {}, grams: {}, foods: [] };
+  const out = { matches: {}, grams: {}, foods: [], published: {} };
   if (!n || typeof n !== 'object') return out;
   for (const [k, v] of Object.entries(n.matches || {})) if (v === 'skip' || Number.isInteger(v)) out.matches[k] = v;
   for (const [k, v] of Object.entries(n.grams || {})) if (Number(v) > 0) out.grams[k] = Number(v);
   out.foods = (Array.isArray(n.foods) ? n.foods : []).map(cleanFood).filter(Boolean);
+  for (const [k, v] of Object.entries(n.published || {})) {
+    const facts = cleanPublished(v);
+    if (facts) out.published[k] = facts;
+  }
   return out;
 }
 
@@ -63,12 +75,14 @@ function saveNutrition(next) {
 }
 
 // A backup adds to what is here; your current choices win.
+// Facts from a recipe's page aren't a choice, so the backup's copy replaces them.
 function mergeNutrition(incoming) {
   const other = cleanNutrition(incoming);
   return {
     matches: { ...other.matches, ...nutri.matches },
     grams: { ...other.grams, ...nutri.grams },
-    foods: [...nutri.foods, ...other.foods.filter(f => !nutri.foods.some(g => g.id === f.id))]
+    foods: [...nutri.foods, ...other.foods.filter(f => !nutri.foods.some(g => g.id === f.id))],
+    published: { ...nutri.published, ...other.published }
   };
 }
 
@@ -140,7 +154,22 @@ function analyse(recipe) {
     }
     return { value: known ? sum / recipe.servings : null, incomplete: known > 0 && missing > 0 };
   });
-  return { rows, totals, counted: counted.length };
+  const facts = nutri.published[recipe.id];
+  if (facts) usePublished(totals, facts, recipe.servings);
+  return { rows, totals, counted: counted.length, published: Boolean(facts) };
+}
+
+// Puts the recipe page's own figures in place of the estimates it covers.
+function usePublished(totals, facts, servings) {
+  // The page's figures are for its number of servings, which you may have changed.
+  facts.perServing.forEach((value, i) => {
+    if (value != null) totals[i] = { value: value * facts.servings / servings, incomplete: false, published: true };
+  });
+  // An estimated part can't be more than the whole it belongs to: [part, whole].
+  for (const [part, whole] of [[2, 1], [3, 1], [7, 6], [8, 6], [9, 8]]) {
+    const p = totals[part], w = totals[whole];
+    if (!p.published && p.value != null && w.value != null && p.value > w.value) totals[part] = { ...p, value: w.value };
+  }
 }
 
 /* ---------- Screens ---------- */
@@ -162,7 +191,8 @@ const tidy = (value, unit) => (unit === '' || unit === 'mg' || value >= 10 ? Str
 function label(recipe, result) {
   const row = ([name, unit, daily, indent], i) => {
     const t = result.totals[i];
-    const amount = t.value == null ? 'not available' : tidy(t.value, unit) + unit + (t.incomplete ? '+' : '');
+    const amount = t.value == null ? 'not available' : tidy(t.value, unit) + unit + (t.incomplete ? '+' : '')
+      + (result.published && !t.published && t.value != null ? ' (est.)' : '');
     return el('div', { class: 'fact indent' + (indent || 0) },
       el('span', null, el('b', null, name), ' ' + amount),
       el('span', null, daily && t.value != null ? Math.round(t.value / daily * 100) + '%' : ''));
@@ -170,12 +200,13 @@ function label(recipe, result) {
   const calories = result.totals[0].value;
   return el('div', { class: 'facts' },
     el('h2', null, 'Nutrition Facts'),
-    el('p', { class: 'estimate' }, 'Estimate'),
+    el('p', { class: 'estimate' }, result.published ? 'From the recipe page' : 'Estimate'),
     el('p', null, `${servingText(recipe)} per recipe`),
-    el('div', { class: 'calories' }, el('span', null, 'Calories per serving'), el('span', null, calories == null ? '—' : String(Math.round(calories)))),
+    el('div', { class: 'calories' }, el('span', null, 'Calories per serving' + (result.published && !result.totals[0].published ? ' (est.)' : '')), el('span', null, calories == null ? '—' : String(Math.round(calories)))),
     el('div', { class: 'fact head' }, el('span'), el('span', null, '% Daily Value')),
     ...NUTRIENTS.slice(1).map((n, i) => row(n, i + 1)),
     el('p', { class: 'foot' }, '% Daily Value is based on a 2,000 calorie diet.'),
+    result.published && el('p', { class: 'foot' }, '(est.) means the page doesn’t give this figure, so it is estimated from the ingredients.'),
     result.totals.some(t => t.incomplete) && el('p', { class: 'foot' }, '+ means at least this much: some foods have no figure for it.'));
 }
 
@@ -187,9 +218,9 @@ function showNutrition(recipe) {
       button('‹ Recipe', () => go('#/recipe/' + recipe.id), 'back'),
       el('h1', null, recipe.name),
       nutriFailed && el('p', { class: 'message error' }, 'Your saved nutrition choices could not be read. Nothing has been deleted.'),
-      left > 0 && el('p', { class: 'message error' }, `${left} of ${result.rows.length} ingredients not counted, so the real totals are probably higher. See below.`),
-      result.counted > 0 ? label(recipe, result) : el('p', { class: 'muted' }, 'Nothing could be counted yet.'),
-      el('h2', null, 'What was counted'),
+      left > 0 && el('p', { class: 'message error' }, `${left} of ${result.rows.length} ingredients not counted, so the ${result.published ? 'estimated figures (est.)' : 'real totals'} are probably ${result.published ? 'too low' : 'higher'}. See below.`),
+      result.counted > 0 || result.published ? label(recipe, result) : el('p', { class: 'muted' }, 'Nothing could be counted yet.'),
+      el('h2', null, result.published ? 'What the estimates count' : 'What was counted'),
       el('ul', { class: 'shop' }, ...result.rows.map(r => el('li', null,
         el('span', { class: 'item-text' },
           el('span', { class: 'item-name' }, r.line),
